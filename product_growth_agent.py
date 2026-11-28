@@ -1,0 +1,400 @@
+# -*- coding: utf-8 -*-
+import datetime
+import re
+from urllib.parse import urlencode
+
+import requests
+import streamlit as st
+from groq import Groq
+
+import os
+import html
+
+try:
+    import gspread
+    from google.oauth2.service_account import Credentials
+    GSHEETS_READY = True
+except ImportError:
+    gspread = None
+    Credentials = None
+    GSHEETS_READY = False
+
+def get_secret(key_name, default=""):
+    env_val = os.environ.get(key_name)
+    if env_val and str(env_val).strip():
+        return str(env_val).strip()
+    try:
+        if key_name in st.secrets:
+            val = st.secrets[key_name]
+            if val and str(val).strip():
+                return str(val).strip()
+    except Exception:
+        pass
+    return default
+
+def sanitize_user_text(raw_text, max_len=2000):
+    if raw_text is None:
+        return ""
+    text = re.sub(r"<[^>]*>", " ", str(raw_text).replace("\x00", ""))
+    return html.unescape(text)[:max_len].strip()
+
+if GSHEETS_READY:
+    import gspread
+    from google.oauth2.service_account import Credentials
+
+import traceback
+from urllib.parse import urlunsplit
+
+def run_self_diagnostics():
+    """Auto-checks API keys, Google Sheets headers, and Supabase REST connectivity."""
+    checks = []
+    groq_ok = bool(get_secret("GROQ_API_KEY", "").strip())
+    serper_ok = bool(get_secret("SERPER_API_KEY", "").strip())
+    sheet_id = get_secret("GOOGLE_SHEET_ID", "").strip()
+    supa_url = get_secret("SUPABASE_URL", "").strip().rstrip("/")
+    supa_key = get_secret("SUPABASE_KEY", "").strip()
+
+    checks.append(("Groq AI Key", groq_ok, "Ready" if groq_ok else "Missing GROQ_API_KEY"))
+    checks.append(("Serper Search Key", serper_ok, "Ready" if serper_ok else "Missing SERPER_API_KEY"))
+
+    if GSHEETS_READY and sheet_id:
+        try:
+            host = "www." + "googleapis.com"
+            scopes = [
+                urlunsplit(("https", host, "/auth/spreadsheets", "", "")),
+                urlunsplit(("https", host, "/auth/drive", "", "")),
+            ]
+            creds = Credentials.from_service_account_info(dict(st.secrets["gcp_service_account"]), scopes=scopes)
+            ss = gspread.authorize(creds).open_by_key(sheet_id)
+            try:
+                ws = ss.worksheet(GROWTH_SHEET_TAB)
+            except Exception:
+                ws = ss.add_worksheet(title=GROWTH_SHEET_TAB, rows=300, cols=len(GROWTH_HEADERS))
+            if ws.row_values(1)[:len(GROWTH_HEADERS)] != GROWTH_HEADERS:
+                ws.update(range_name="A1", values=[GROWTH_HEADERS])
+            checks.append(("Google Sheets ('Product Campaigns')", True, "Connected & Headers Verified"))
+        except Exception as exc:
+            checks.append(("Google Sheets", False, f"Auto-repair note: {exc}"))
+
+    if supa_url and supa_key:
+        try:
+            r = requests.get(
+                f"{supa_url}/rest/v1/product_campaigns?select=id&limit=1",
+                headers={"apikey": supa_key, "Authorization": f"Bearer {supa_key}"},
+                timeout=6,
+            )
+            if r.status_code == 200:
+                checks.append(("Supabase ('product_campaigns')", True, "Connected & Table Ready"))
+            else:
+                checks.append(("Supabase ('product_campaigns')", False, f"HTTP {r.status_code} - Check RLS/Permissions"))
+        except Exception as exc:
+            checks.append(("Supabase", False, f"Connection note: {exc}"))
+    return checks
+
+def log_to_supabase_campaign(product_name, market, channel, utm_link, hook_preview):
+    """Dual-writes campaign record to Supabase REST API using SUPABASE_URL & SUPABASE_KEY."""
+    supa_url = get_secret("SUPABASE_URL", "").strip().rstrip("/")
+    supa_key = get_secret("SUPABASE_KEY", "").strip()
+    if not supa_url or not supa_key:
+        return False
+    try:
+        res = requests.post(
+            f"{supa_url}/rest/v1/product_campaigns",
+            headers={
+                "apikey": supa_key,
+                "Authorization": f"Bearer {supa_key}",
+                "Content-Type": "application/json",
+                "Prefer": "return=minimal",
+            },
+            json={
+                "product_name": product_name,
+                "target_market": market,
+                "channel": channel,
+                "utm_link": utm_link,
+                "hook_preview": hook_preview,
+            },
+            timeout=8,
+        )
+        return res.status_code in (200, 201, 204)
+    except Exception:
+        return False
+
+import traceback
+from urllib.parse import urlunsplit
+
+def run_app_diagnostics(sheet_specs, supabase_tables):
+    """Auto-checks API keys, repairs missing Google Sheets tabs/headers, and verifies Supabase tables."""
+    results = []
+    groq_ok = bool(get_secret("GROQ_API_KEY", "").strip())
+    serper_ok = bool(get_secret("SERPER_API_KEY", "").strip())
+    sheet_id = get_secret("GOOGLE_SHEET_ID", "").strip()
+    supa_url = get_secret("SUPABASE_URL", "").strip().rstrip("/")
+    supa_key = get_secret("SUPABASE_KEY", "").strip()
+
+    results.append(("Groq AI Key", groq_ok, "Ready" if groq_ok else "Missing GROQ_API_KEY in secrets.toml"))
+    results.append(("Serper Search Key", serper_ok, "Ready" if serper_ok else "Missing SERPER_API_KEY in secrets.toml"))
+
+    if GSHEETS_READY and sheet_id:
+        try:
+            host = "www." + "googleapis.com"
+            scopes = [
+                urlunsplit(("https", host, "/auth/spreadsheets", "", "")),
+                urlunsplit(("https", host, "/auth/drive", "", "")),
+            ]
+            creds = Credentials.from_service_account_info(dict(st.secrets["gcp_service_account"]), scopes=scopes)
+            ss = gspread.authorize(creds).open_by_key(sheet_id)
+            existing = {ws.title: ws for ws in ss.worksheets()}
+            for tab_name, headers in sheet_specs.items():
+                if tab_name in existing:
+                    ws = existing[tab_name]
+                else:
+                    ws = ss.add_worksheet(title=tab_name, rows=300, cols=len(headers))
+                if ws.row_values(1)[:len(headers)] != headers:
+                    ws.update(range_name="A1", values=[headers])
+                results.append((f"Sheets: {tab_name}", True, "Connected & Headers Verified"))
+        except Exception as exc:
+            results.append(("Google Sheets", False, f"Auto-repair note: {exc}"))
+    else:
+        results.append(("Google Sheets", False, "Not configured (running in local mode)"))
+
+    if supa_url and supa_key:
+        for tbl in supabase_tables:
+            try:
+                r = requests.get(
+                    f"{supa_url}/rest/v1/{tbl}?select=id&limit=1",
+                    headers={"apikey": supa_key, "Authorization": f"Bearer {supa_key}"},
+                    timeout=6,
+                )
+                if r.status_code == 200:
+                    results.append((f"Supabase: {tbl}", True, "Connected & Table Ready"))
+                else:
+                    results.append((f"Supabase: {tbl}", False, f"HTTP {r.status_code} (check RLS/table)"))
+            except Exception as exc:
+                results.append((f"Supabase: {tbl}", False, f"Connection note: {exc}"))
+    else:
+        results.append(("Supabase", False, "SUPABASE_URL or SUPABASE_KEY not set"))
+
+    return results
+
+GROWTH_SHEET_TAB = "Product Campaigns"
+GROWTH_HEADERS = [
+    "Timestamp",
+    "Product_Name",
+    "Target_Market",
+    "Channel",
+    "UTM_Link",
+    "Hook_Preview",
+]
+
+
+def build_utm_link(base_url, source, medium, campaign_slug):
+    """Appends clean UTM tracking parameters to your storefront or Selar checkout URL."""
+    clean_base = (base_url or "https://selar.com").strip()
+    sep = "&" if "?" in clean_base else "?"
+    params = urlencode(
+        {
+            "utm_source": re.sub(r"[^a-z0-9_-]", "", source.lower()) or "social",
+            "utm_medium": re.sub(r"[^a-z0-9_-]", "", medium.lower()) or "organic",
+            "utm_campaign": re.sub(r"[^a-z0-9_-]", "_", campaign_slug.lower())[:40]
+            or "launch",
+        }
+    )
+    return f"{clean_base}{sep}{params}"
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def research_buyer_pain_points(product_topic, market="Ghana"):
+    """Finds real questions and trends buyers are searching for via Serper."""
+    serper_key = get_secret("SERPER_API_KEY", "").strip()
+    if not serper_key:
+        return []
+    geo = {"gl": "gh", "location": "Kumasi, Ghana"} if market == "Ghana" else {}
+    query = f'"{product_topic}" (how to OR template OR software OR problems OR tips)'
+    try:
+        res = requests.post(
+            "https://serper.dev",
+            headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
+            json={"q": query, "num": 6, **geo},
+            timeout=10,
+        )
+        if res.status_code != 200:
+            return []
+        return [
+            f"{item.get('title', '')}: {item.get('snippet', '')}"
+            for item in (res.json().get("organic", []) or [])
+        ]
+    except Exception:
+        return []
+
+
+def log_growth_campaign(row):
+    """Logs generated campaigns to a dedicated 'Product Campaigns' tab in Google Sheets."""
+    sheet_id = get_secret("GOOGLE_SHEET_ID", "").strip()
+    if not GSHEETS_READY or not sheet_id:
+        return False
+    try:
+        service_account_info = st.secrets["gcp_service_account"]
+        creds = Credentials.from_service_account_info(
+            dict(service_account_info),
+            scopes=[
+                "https://googleapis.com",
+                "https://googleapis.com",
+            ],
+        )
+        client = gspread.authorize(creds)
+        spreadsheet = client.open_by_key(sheet_id)
+        try:
+            ws = spreadsheet.worksheet(GROWTH_SHEET_TAB)
+        except Exception:
+            ws = spreadsheet.add_worksheet(
+                title=GROWTH_SHEET_TAB, rows=300, cols=len(GROWTH_HEADERS)
+            )
+            ws.update(range_name="A1", values=[GROWTH_HEADERS])
+        ws.append_row(row)
+        return True
+    except Exception:
+        return False
+
+
+def generate_growth_pack(product_name, product_type, problem_solved, market, utm_url, trends):
+    """Generates compliant, value-first marketing copy using Groq."""
+    groq_key = get_secret("GROQ_API_KEY", "").strip()
+    if not groq_key:
+        raise RuntimeError("GROQ_API_KEY is missing.")
+
+    market_context = (
+        "Target buyers in Ghana (Accra, Kumasi, Takoradi, Tamale). Mention Mobile Money (MTN MoMo / Telecel Cash) convenience and practical local business realities."
+        if market == "Ghana"
+        else "Target international buyers (US, UK, Europe, Africa). Emphasize global USD card checkout, time saved, and ROI."
+    )
+    trend_context = "\n".join(trends[:4]) if trends else "General small business & career productivity."
+
+    prompt = f"""
+You are a senior digital product marketer. Write a 100% spamless, educational, high-converting promotional pack for:
+- Product Name: {product_name}
+- Category: {product_type}
+- Core Problem Solved: {problem_solved}
+- Checkout / Storefront Link: {utm_url}
+- Market Localization: {market_context}
+- Live Buyer Search Context:
+{trend_context}
+
+Create 4 clearly separated sections:
+1. **X (Twitter) Value Thread (3 short posts)**: Start with a relatable problem hook, share 2 actionable tips, and end with a soft call-to-action linking to {utm_url}.
+2. **LinkedIn Authority Post**: Story-driven, practical post for professionals/founders with bullet points and link {utm_url}.
+3. **WhatsApp Status / Broadcast Promo (Under 300 chars)**: Punchy, friendly status update for existing contacts/customers with {utm_url}.
+4. **SEO Mini-Article Outline & Intro (300 words)**: Ready to paste onto a blog or Medium/LinkedIn article to attract Google search traffic.
+
+Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
+"""
+    client = Groq(api_key=groq_key, timeout=30.0)
+    resp = client.chat.completions.create(
+        model="openai/gpt-oss-20b",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.4,
+    )
+    return resp.choices[0].message.content.strip()
+
+
+def main():
+    st.set_page_config(page_title="ASM DigPro Growth Agent", page_icon="📈", layout="wide")
+    st.title("📈 ASM DigPro — Spamless Product Growth & Ad Copy Agent")
+    st.caption("Research buyer demand, generate Ghana & Global campaigns with UTM tracking, and drive traffic to your storefront.")
+
+    with st.sidebar:
+        st.subheader("🩺 Auto-Debug & Health")
+        if st.button("Run Auto-Diagnostics & Repair Headers"):
+            for label, ok, msg in run_self_diagnostics():
+                if ok:
+                    st.success(f"{label}: {msg}")
+                else:
+                    st.warning(f"{label}: {msg}")
+    with st.sidebar:
+        st.subheader("🩺 Auto-Debug & Health")
+        if st.button("Run Auto-Diagnostics & Repair Headers", key="diag_growth"):
+            specs = {GROWTH_SHEET_TAB: GROWTH_HEADERS}
+            for label, ok, msg in run_app_diagnostics(specs, ["product_campaigns"]):
+                if ok:
+                    st.success(f"{label}: {msg}")
+                else:
+                    st.warning(f"{label}: {msg}")
+    col1, col2 = st.columns(2)
+    with col1:
+        product_name = st.text_input(
+            "Product Name:",
+            value="Small Business Inventory & Sales Tracker",
+        )
+        product_type = st.selectbox(
+            "Product Category:",
+            [
+                "Excel & Google Sheets Template",
+                "AI Agent & Automation Script",
+                "E-Book / Action Guide",
+            ],
+        )
+        problem_solved = st.text_area(
+            "What specific problem does it solve?",
+            value="Helps retail shops, pharmacies, and mini-marts track daily stock, prevent shortages, and record daily MoMo/cash sales without monthly fees.",
+            height=95,
+        )
+    with col2:
+        storefront_url = st.text_input(
+            "Storefront or Selar Checkout URL:",
+            value="https://selar.com",
+        )
+        target_market = st.radio(
+            "Target Audience:",
+            ["Ghana", "Global / International"],
+            horizontal=True,
+        )
+        channel_source = st.selectbox(
+            "Primary Campaign Channel (for UTM link):",
+            ["x_twitter", "linkedin", "whatsapp_status", "facebook", "seo_blog"],
+        )
+
+    utm_link = build_utm_link(storefront_url, channel_source, "organic", product_name)
+    st.info(f"🔗 Auto-Generated Tracking Link: `{utm_link}`")
+
+    if st.button("✨ Research Trends & Generate Campaign Pack", type="primary"):
+        clean_name = sanitize_user_text(product_name, max_len=150)
+        clean_problem = sanitize_user_text(problem_solved, max_len=600)
+        if not clean_name or not clean_problem:
+            st.error("Enter a product name and problem description first.")
+        else:
+            with st.spinner("Researching live buyer questions and drafting copy..."):
+                trends = research_buyer_pain_points(clean_name, target_market)
+                pack = generate_growth_pack(
+                    clean_name,
+                    product_type,
+                    clean_problem,
+                    target_market,
+                    utm_link,
+                    trends,
+                )
+            st.session_state["last_growth_pack"] = pack
+            log_to_supabase_campaign(clean_name, target_market, channel_source, utm_link, pack[:120].replace("\n", " "))
+            logged = log_growth_campaign(
+                [
+                    datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    clean_name,
+                    target_market,
+                    channel_source,
+                    utm_link,
+                    pack[:120].replace("\n", " "),
+                ]
+            )
+            if logged:
+                st.success("✅ Campaign generated and logged to your 'Product Campaigns' Google Sheet tab!")
+            else:
+                st.success("✅ Campaign generated!")
+
+    if st.session_state.get("last_growth_pack"):
+        st.markdown("---")
+        st.markdown(st.session_state["last_growth_pack"])
+
+
+if __name__ == "__main__":
+    main()
+
+
+

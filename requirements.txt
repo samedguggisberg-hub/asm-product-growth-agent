@@ -1,0 +1,5 @@
+google-auth
+groq
+gspread
+requests
+streamlit
