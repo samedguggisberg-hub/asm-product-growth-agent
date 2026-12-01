@@ -289,7 +289,7 @@ Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
 """
     client = Groq(api_key=groq_key, timeout=30.0)
     resp = client.chat.completions.create(
-        model="openai/gpt-oss-20b",
+        model="llama-3.3-70b-versatile",
         messages=[{"role": "user", "content": prompt}],
         temperature=0.4,
     )
