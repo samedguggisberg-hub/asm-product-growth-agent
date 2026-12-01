@@ -300,15 +300,6 @@ def main():
     st.set_page_config(page_title="ASM DigPro Growth Agent", page_icon="📈", layout="wide")
     st.title("📈 ASM DigPro — Spamless Product Growth & Ad Copy Agent")
     st.caption("Research buyer demand, generate Ghana & Global campaigns with UTM tracking, and drive traffic to your storefront.")
-
-    with st.sidebar:
-        st.subheader("🩺 Auto-Debug & Health")
-        if st.button("Run Auto-Diagnostics & Repair Headers"):
-            for label, ok, msg in run_self_diagnostics():
-                if ok:
-                    st.success(f"{label}: {msg}")
-                else:
-                    st.warning(f"{label}: {msg}")
     with st.sidebar:
         st.subheader("🩺 Auto-Debug & Health")
         if st.button("Run Auto-Diagnostics & Repair Headers", key="diag_growth"):
