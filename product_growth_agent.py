@@ -288,11 +288,20 @@ Create 4 clearly separated sections:
 Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
 """
     client = Groq(api_key=groq_key, timeout=30.0)
-    resp = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.4,
-    )
+    resp = None
+    last_err = None
+    for candidate_model in ("llama-3.1-8b-instant", "qwen/qwen3-32b", "llama-3.3-70b-versatile"):
+        try:
+            resp = client.chat.completions.create(
+                model=candidate_model,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.4,
+            )
+            break
+        except Exception as exc:
+            last_err = exc
+    if resp is None:
+        raise RuntimeError(f"Groq model request failed: {last_err}")
     return resp.choices[0].message.content.strip()
 
 
