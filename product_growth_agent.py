@@ -299,6 +299,16 @@ Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
         candidates = preferred + others if (preferred or others) else candidates
     except Exception:
         pass
+    channel_focus = (
+        "Generate ALL 4 sections: 1) X (Twitter) 3-post thread, 2) LinkedIn Authority Post, 3) WhatsApp Status Promo (<300 chars), and 4) SEO Mini-Article Outline."
+        if channel == "all_channels"
+        else f"Generate ONLY high-converting campaign copy tailored specifically for the selected channel: `{channel}` (do NOT generate posts for other social platforms). Include 2 strong variations plus a clear call-to-action."
+    )
+    prompt = (
+        f"{channel_focus}\n"
+        f"IMPORTANT: Do NOT call the product 'free' unless the user explicitly states it is free in the description.\n"
+        + prompt
+    )
     resp = None
     last_err = None
     for candidate_model in candidates[:5]:
@@ -334,7 +344,7 @@ def main():
     with col1:
         product_name = st.text_input(
             "Product Name:",
-            value="Small Business Inventory & Sales Tracker",
+            value="", placeholder="e.g. Small Business Inventory & Sales Tracker",
         )
         product_type = st.selectbox(
             "Product Category:",
@@ -346,13 +356,13 @@ def main():
         )
         problem_solved = st.text_area(
             "What specific problem does it solve?",
-            value="Helps retail shops, pharmacies, and mini-marts track daily stock, prevent shortages, and record daily MoMo/cash sales without monthly fees.",
+            value="", placeholder="Describe the exact problem your product solves...",
             height=95,
         )
     with col2:
         storefront_url = st.text_input(
             "Storefront or Selar Checkout URL:",
-            value="https://selar.com",
+            value="", placeholder="https://github.io",
         )
         target_market = st.radio(
             "Target Audience:",
@@ -361,7 +371,7 @@ def main():
         )
         channel_source = st.selectbox(
             "Primary Campaign Channel (for UTM link):",
-            ["x_twitter", "linkedin", "whatsapp_status", "facebook", "seo_blog"],
+            ["all_channels", "x_twitter", "linkedin", "whatsapp_status", "facebook", "seo_blog"],
         )
 
     utm_link = build_utm_link(storefront_url, channel_source, "organic", product_name)
