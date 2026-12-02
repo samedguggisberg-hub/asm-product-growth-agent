@@ -288,9 +288,20 @@ Create 4 clearly separated sections:
 Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
 """
     client = Groq(api_key=groq_key, timeout=30.0)
+    api_key_clean = str(getattr(client, "api_key", "") or "").strip().strip('"').strip("'")
+    if api_key_clean:
+        client.api_key = api_key_clean
+    candidates = ["llama-3.1-8b-instant", "llama3-8b-8192", "gemma2-9b-it", "llama-3.3-70b-versatile"]
+    try:
+        live_ids = [m.id for m in client.models.list().data if getattr(m, "id", None)]
+        preferred = [m for m in candidates if m in live_ids]
+        others = [m for m in live_ids if m not in preferred and "whisper" not in m and "guard" not in m]
+        candidates = preferred + others if (preferred or others) else candidates
+    except Exception:
+        pass
     resp = None
     last_err = None
-    for candidate_model in ("llama-3.1-8b-instant", "qwen/qwen3-32b", "llama-3.3-70b-versatile"):
+    for candidate_model in candidates[:5]:
         try:
             resp = client.chat.completions.create(
                 model=candidate_model,
@@ -301,7 +312,8 @@ Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
         except Exception as exc:
             last_err = exc
     if resp is None:
-        raise RuntimeError(f"Groq model request failed: {last_err}")
+        st.error(f"Groq API error ({type(last_err).__name__}): {last_err}")
+        st.stop()
     return resp.choices[0].message.content.strip()
 
 
