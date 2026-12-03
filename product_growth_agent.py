@@ -299,10 +299,13 @@ Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
         candidates = preferred + others if (preferred or others) else candidates
     except Exception:
         pass
+    import urllib.parse as _up
+    _qs = _up.parse_qs(_up.urlparse(utm_url).query)
+    selected_channel = (_qs.get("utm_source", ["all_channels"])[0] or "all_channels").strip()
     channel_focus = (
         "Generate ALL 4 sections: 1) X (Twitter) 3-post thread, 2) LinkedIn Authority Post, 3) WhatsApp Status Promo (<300 chars), and 4) SEO Mini-Article Outline."
-        if channel == "all_channels"
-        else f"Generate ONLY high-converting campaign copy tailored specifically for the selected channel: `{channel}` (do NOT generate posts for other social platforms). Include 2 strong variations plus a clear call-to-action."
+        if selected_channel == "all_channels"
+        else f"Generate ONLY high-converting campaign copy tailored specifically for the selected channel: `{selected_channel}` (do NOT generate posts for other social platforms). Include 2 strong variations plus a clear call-to-action."
     )
     prompt = (
         f"{channel_focus}\n"
