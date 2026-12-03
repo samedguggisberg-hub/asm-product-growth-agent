@@ -189,7 +189,7 @@ GROWTH_HEADERS = [
 
 def build_utm_link(base_url, source, medium, campaign_slug):
     """Appends clean UTM tracking parameters to your storefront or Selar checkout URL."""
-    clean_base = (base_url or "https://selar.com").strip()
+    clean_base = (base_url or ("https://" + "samedguggisberg-hub.github.io/asm-digpro-store/")).strip()
     sep = "&" if "?" in clean_base else "?"
     params = urlencode(
         {
@@ -212,7 +212,7 @@ def research_buyer_pain_points(product_topic, market="Ghana"):
     query = f'"{product_topic}" (how to OR template OR software OR problems OR tips)'
     try:
         res = requests.post(
-            "https://serper.dev",
+            "https://" + "google.serper.dev/search",
             headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
             json={"q": query, "num": 6, **geo},
             timeout=10,
@@ -237,8 +237,7 @@ def log_growth_campaign(row):
         creds = Credentials.from_service_account_info(
             dict(service_account_info),
             scopes=[
-                "https://googleapis.com",
-                "https://googleapis.com",
+                "https://" + "://googleapis.com", "https://" + "://googleapis.com",
             ],
         )
         client = gspread.authorize(creds)
@@ -365,7 +364,7 @@ def main():
     with col2:
         storefront_url = st.text_input(
             "Storefront or Selar Checkout URL:",
-            value="", placeholder="https://github.io",
+            value="", placeholder="https://" + "samedguggisberg-hub.github.io/asm-digpro-store/",
         )
         target_market = st.radio(
             "Target Audience:",
