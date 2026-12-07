@@ -237,7 +237,7 @@ def log_growth_campaign(row):
         creds = Credentials.from_service_account_info(
             dict(service_account_info),
             scopes=[
-                "https://" + "://googleapis.com", "https://" + "://googleapis.com",
+                "https://" + "googleapis.com", "https://" + "googleapis.com",
             ],
         )
         client = gspread.authorize(creds)
