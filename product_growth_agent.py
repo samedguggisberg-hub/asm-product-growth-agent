@@ -188,7 +188,7 @@ GROWTH_HEADERS = [
 
 
 def build_utm_link(base_url, source, medium, campaign_slug):
-    """Appends clean UTM tracking parameters to your storefront or Selar checkout URL."""
+    """Appends clean UTM tracking parameters to your product, website, or checkout URL."""
     clean_base = (base_url or ("https://" + "samedguggisberg-hub.github.io/asm-digpro-store/")).strip()
     sep = "&" if "?" in clean_base else "?"
     params = urlencode(
@@ -346,7 +346,7 @@ def main():
         unsafe_allow_html=True,
     )
     st.title("📈 ASM DigPro — Spamless Product Growth & Ad Copy Agent")
-    st.caption("Research buyer demand, generate Ghana & Global campaigns with UTM tracking, and drive traffic to your storefront.")
+    st.caption("Research buyer demand, generate Ghana & Global campaigns with UTM tracking, and drive traffic to any product, service, or website.")
     with st.sidebar:
         st.subheader("🩺 Auto-Debug & Health")
         if st.button("Run Auto-Diagnostics & Repair Headers", key="diag_growth"):
@@ -377,8 +377,8 @@ def main():
         )
     with col2:
         storefront_url = st.text_input(
-            "Storefront or Selar Checkout URL:",
-            value="", placeholder="https://" + "samedguggisberg-hub.github.io/asm-digpro-store/",
+            "Product, Website, or Checkout URL:",
+            value="", placeholder="https://your-product-or-website-link.com",
         )
         target_market = st.radio(
             "Target Audience:",
