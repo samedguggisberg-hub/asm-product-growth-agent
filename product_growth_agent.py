@@ -189,7 +189,7 @@ GROWTH_HEADERS = [
 
 def build_utm_link(base_url, source, medium, campaign_slug):
     """Appends clean UTM tracking parameters to your product, website, or checkout URL."""
-    clean_base = (base_url or ("https://" + "samedguggisberg-hub.github.io/asm-digpro-store/")).strip()
+    clean_base = (base_url or "https://example.com").strip()
     sep = "&" if "?" in clean_base else "?"
     params = urlencode(
         {
@@ -269,7 +269,7 @@ def generate_growth_pack(product_name, product_type, problem_solved, market, utm
     trend_context = "\n".join(trends[:4]) if trends else "General small business & career productivity."
 
     prompt = f"""
-You are a senior digital product marketer. Write a 100% spamless, educational, high-converting promotional pack for:
+You are a senior digital product marketer. Write an educational, value-first, high-converting promotional pack for:
 - Product Name: {product_name}
 - Category: {product_type}
 - Core Problem Solved: {problem_solved}
@@ -341,11 +341,12 @@ def main():
         @media (max-width: 768px) {
             .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; max-width: 100vw !important; overflow-x: hidden !important; }
             input, textarea, select { font-size: 16px !important; }
+            [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; }
         }
         </style>''',
         unsafe_allow_html=True,
     )
-    st.title("📈 ASM DigPro — Spamless Product Growth & Ad Copy Agent")
+    st.title("📈 ASM DigPro — Product Growth & Ad Copy Agent")
     st.caption("Research buyer demand, generate Ghana & Global campaigns with UTM tracking, and drive traffic to any product, service, or website.")
     with st.sidebar:
         st.subheader("🩺 Auto-Debug & Health")
@@ -378,17 +379,23 @@ def main():
     with col2:
         storefront_url = st.text_input(
             "Product, Website, or Checkout URL:",
-            value="", placeholder="https://your-product-or-website-link.com",
+            value="", placeholder="https://example.com",
         )
         target_market = st.radio(
             "Target Audience:",
             ["Ghana", "Global / International"],
             horizontal=True,
         )
-        channel_source = st.selectbox(
-            "Primary Campaign Channel (for UTM link):",
-            ["all_channels", "x_twitter", "linkedin", "whatsapp_status", "facebook", "seo_blog"],
-        )
+        channel_map = {
+            "All channels": "all_channels",
+            "X (Twitter)": "x_twitter",
+            "LinkedIn": "linkedin",
+            "WhatsApp Status": "whatsapp_status",
+            "Facebook": "facebook",
+            "SEO Blog": "seo_blog",
+        }
+        channel_label = st.selectbox("Primary Campaign Channel:", list(channel_map.keys()))
+        channel_source = channel_map[channel_label]
 
     utm_link = build_utm_link(storefront_url, channel_source, "organic", product_name)
     st.info(f"🔗 Auto-Generated Tracking Link: `{utm_link}`")
