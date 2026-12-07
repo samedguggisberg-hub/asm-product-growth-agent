@@ -1,4 +1,13 @@
 __pycache__/
 *.py[cod]
 .streamlit/secrets.toml
+secrets.toml
+.env
+*.env
 *.bak
+*.zip
+*.log
+*_learned_memory.json
+visitor_logs.csv
+agent_feedback.csv
+campaign_analytics.csv
