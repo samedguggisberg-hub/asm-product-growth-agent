@@ -331,6 +331,20 @@ Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
 
 def main():
     st.set_page_config(page_title="ASM DigPro Growth Agent", page_icon="📈", layout="wide")
+    st.markdown(
+        '''<style>
+        :root, html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+            color-scheme: dark !important;
+            forced-color-adjust: none !important;
+            -webkit-text-size-adjust: 100%;
+        }
+        @media (max-width: 768px) {
+            .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; max-width: 100vw !important; overflow-x: hidden !important; }
+            input, textarea, select { font-size: 16px !important; }
+        }
+        </style>''',
+        unsafe_allow_html=True,
+    )
     st.title("📈 ASM DigPro — Spamless Product Growth & Ad Copy Agent")
     st.caption("Research buyer demand, generate Ghana & Global campaigns with UTM tracking, and drive traffic to your storefront.")
     with st.sidebar:
