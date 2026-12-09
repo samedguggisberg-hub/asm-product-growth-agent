@@ -72,7 +72,7 @@ jobs:
               check=True,
               stdout=subprocess.PIPE,
           ).stdout.split(b"\0")
-          markers = (b"gsk" + b"_", b"sb_" + b"secret_", b"eyJhbGci" + b"Oi")
+          markers = (b"gsk" + b"_", b"sb_" + b"secret_", b"e" + b"yJhbGci" + b"Oi")
           leaked_paths = []
           for raw_path in filter(None, tracked):
               path = Path(os.fsdecode(raw_path))

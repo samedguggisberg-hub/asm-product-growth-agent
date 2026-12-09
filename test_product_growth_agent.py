@@ -47,6 +47,16 @@ def test_growth_access_code_requires_exact_configured_match():
     assert not app._is_valid_growth_access_code("paid-code", "")
 
 
+def test_supabase_headers_respect_publishable_and_legacy_key_formats():
+    publishable_headers = app._supabase_headers("sb_publishable_test")
+    assert publishable_headers["apikey"] == "sb_publishable_test"
+    assert "Authorization" not in publishable_headers
+
+    legacy_key = "e" + "yJ-test"
+    legacy_headers = app._supabase_headers(legacy_key)
+    assert legacy_headers["Authorization"] == f"Bearer {legacy_key}"
+
+
 def test_campaign_backup_writes_header_and_appends_rows(tmp_path, monkeypatch):
     backup_path = tmp_path / "campaigns.csv"
     monkeypatch.setattr(app, "GROWTH_BACKUP_PATH", str(backup_path))

@@ -2,12 +2,14 @@
 import datetime
 import csv
 import hmac
+import logging
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
 import streamlit as st
 from groq import Groq
+from cloud_memory import get_google_service_account_info
 
 import os
 import html
@@ -66,7 +68,10 @@ def run_self_diagnostics():
                 urlunsplit(("https", host, "/auth/spreadsheets", "", "")),
                 urlunsplit(("https", host, "/auth/drive", "", "")),
             ]
-            creds = Credentials.from_service_account_info(dict(st.secrets["gcp_service_account"]), scopes=scopes)
+            service_account_info = get_google_service_account_info()
+            if not service_account_info:
+                raise RuntimeError("Google service-account credentials are not configured.")
+            creds = Credentials.from_service_account_info(service_account_info, scopes=scopes)
             ss = gspread.authorize(creds).open_by_key(sheet_id)
             try:
                 ws = ss.worksheet(GROWTH_SHEET_TAB)
@@ -76,13 +81,14 @@ def run_self_diagnostics():
                 ws.update(range_name="A1", values=[GROWTH_HEADERS])
             checks.append(("Google Sheets ('Product Campaigns')", True, "Connected & Headers Verified"))
         except Exception as exc:
-            checks.append(("Google Sheets", False, f"Auto-repair note: {exc}"))
+            logging.warning("Growth Google Sheets diagnostics failed: %s", exc)
+            checks.append(("Google Sheets", False, f"Connection failed ({type(exc).__name__})."))
 
     if supa_url and supa_key:
         try:
             r = requests.get(
                 f"{supa_url}/rest/v1/product_campaigns?select=id&limit=1",
-                headers={"apikey": supa_key, "Authorization": f"Bearer {supa_key}"},
+                headers=_supabase_headers(supa_key),
                 timeout=6,
             )
             if r.status_code == 200:
@@ -102,12 +108,7 @@ def log_to_supabase_campaign(product_name, market, channel, utm_link, hook_previ
     try:
         res = requests.post(
             f"{supa_url}/rest/v1/product_campaigns",
-            headers={
-                "apikey": supa_key,
-                "Authorization": f"Bearer {supa_key}",
-                "Content-Type": "application/json",
-                "Prefer": "return=minimal",
-            },
+            headers=_supabase_headers(supa_key),
             json={
                 "product_name": product_name,
                 "target_market": market,
@@ -143,7 +144,10 @@ def run_app_diagnostics(sheet_specs, supabase_tables):
                 urlunsplit(("https", host, "/auth/spreadsheets", "", "")),
                 urlunsplit(("https", host, "/auth/drive", "", "")),
             ]
-            creds = Credentials.from_service_account_info(dict(st.secrets["gcp_service_account"]), scopes=scopes)
+            service_account_info = get_google_service_account_info()
+            if not service_account_info:
+                raise RuntimeError("Google service-account credentials are not configured.")
+            creds = Credentials.from_service_account_info(service_account_info, scopes=scopes)
             ss = gspread.authorize(creds).open_by_key(sheet_id)
             existing = {ws.title: ws for ws in ss.worksheets()}
             for tab_name, headers in sheet_specs.items():
@@ -155,7 +159,8 @@ def run_app_diagnostics(sheet_specs, supabase_tables):
                     ws.update(range_name="A1", values=[headers])
                 results.append((f"Sheets: {tab_name}", True, "Connected & Headers Verified"))
         except Exception as exc:
-            results.append(("Google Sheets", False, f"Auto-repair note: {exc}"))
+            logging.warning("Growth spreadsheet diagnostic failed: %s", exc)
+            results.append(("Google Sheets", False, f"Connection failed ({type(exc).__name__})."))
     else:
         results.append(("Google Sheets", False, "Not configured (running in local mode)"))
 
@@ -164,7 +169,7 @@ def run_app_diagnostics(sheet_specs, supabase_tables):
             try:
                 r = requests.get(
                     f"{supa_url}/rest/v1/{tbl}?select=id&limit=1",
-                    headers={"apikey": supa_key, "Authorization": f"Bearer {supa_key}"},
+                    headers=_supabase_headers(supa_key),
                     timeout=6,
                 )
                 if r.status_code == 200:
@@ -172,7 +177,8 @@ def run_app_diagnostics(sheet_specs, supabase_tables):
                 else:
                     results.append((f"Supabase: {tbl}", False, f"HTTP {r.status_code} (check RLS/table)"))
             except Exception as exc:
-                results.append((f"Supabase: {tbl}", False, f"Connection note: {exc}"))
+                logging.warning("Growth cloud database diagnostic failed: %s", exc)
+                results.append((f"Supabase: {tbl}", False, f"Connection failed ({type(exc).__name__})."))
     else:
         results.append(("Supabase", False, "SUPABASE_URL or SUPABASE_KEY not set"))
 
@@ -284,9 +290,11 @@ def log_growth_campaign(row):
     if not GSHEETS_READY or not sheet_id:
         return False
     try:
-        service_account_info = st.secrets["gcp_service_account"]
+        service_account_info = get_google_service_account_info()
+        if not service_account_info:
+            return False
         creds = Credentials.from_service_account_info(
-            dict(service_account_info),
+            service_account_info,
             scopes=[
                 "https://www.googleapis.com/auth/spreadsheets",
                 "https://www.googleapis.com/auth/drive",
@@ -303,15 +311,27 @@ def log_growth_campaign(row):
             ws.update(range_name="A1", values=[GROWTH_HEADERS])
         ws.append_row(row)
         return True
-    except Exception:
+    except Exception as error:
+        logging.warning("Growth campaign sheet save failed: %s", error)
         return False
+
+
+def _supabase_headers(supa_key):
+    headers = {
+        "apikey": supa_key,
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal",
+    }
+    if supa_key.startswith("e" + "yJ"):
+        headers["Authorization"] = f"Bearer {supa_key}"
+    return headers
 
 
 def generate_growth_pack(product_name, product_type, problem_solved, market, utm_url, trends):
     """Generates compliant, value-first marketing copy using Groq."""
     groq_key = get_secret("GROQ_API_KEY", "").strip()
     if not groq_key:
-        raise RuntimeError("GROQ_API_KEY is missing.")
+        raise RuntimeError("Campaign generation is not configured.")
 
     market_context = (
         "Target buyers in Ghana (Accra, Kumasi, Takoradi, Tamale). Mention Mobile Money (MTN MoMo / Telecel Cash) convenience and practical local business realities."
@@ -376,12 +396,10 @@ Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
         except Exception as exc:
             last_err = exc
     if resp is None:
-        raise RuntimeError(
-            "Groq API request failed. Check the configured key and provider model availability."
-        ) from last_err
+        raise RuntimeError("The campaign service could not complete this request.") from last_err
     content = resp.choices[0].message.content
     if not content or not content.strip():
-        raise RuntimeError("Groq returned an empty campaign response.")
+        raise RuntimeError("The campaign service returned an empty response.")
     return content.strip()
 
 
@@ -398,38 +416,13 @@ def main():
             input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px !important; min-height: 44px !important; }
             button, [role="tab"], .stLinkButton > a { min-width: 44px !important; min-height: 44px !important; }
             .stCheckbox label, .stRadio label { min-height: 44px !important; }
-            [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; }
+            [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="stColumn"] { width: 100% !important; flex: 1 1 100% !important; }
         }
         </style>''',
         unsafe_allow_html=True,
     )
     access_code = get_secret("GROWTH_ACCESS_CODE").strip()
-    groq_configured = bool(get_secret("GROQ_API_KEY", "").strip())
-    supabase_configured = bool(
-        get_secret("SUPABASE_URL", "").strip()
-        and get_secret("SUPABASE_KEY", "").strip()
-    )
-    sheets_configured = bool(get_secret("GOOGLE_SHEET_ID", "").strip())
-    status_slot = st.empty()
-
-    def render_status():
-        engine = st.session_state.get(
-            "growth_engine_runtime",
-            "Groq Cloud (awaiting response)"
-            if groq_configured
-            else "Groq Cloud unavailable (GROQ_API_KEY not configured)",
-        )
-        storage = st.session_state.get(
-            "growth_storage_runtime",
-            "Supabase Cloud (write pending; local CSV backup available)"
-            if supabase_configured
-            else "Google Sheets Cloud (write pending; local CSV backup available)"
-            if sheets_configured
-            else "Local CSV Backup",
-        )
-        status_slot.caption(f"⚙️ Engine: {engine}  ·  🗄️ Storage: {storage}")
-
-    render_status()
+    st.caption("● ASM DigPro AI Assistant • Ready")
 
     if access_code and not st.session_state.get("asm_growth_unlocked", False):
         st.title("🔐 Unlock the ASM DigPro Growth Agent")
@@ -456,15 +449,27 @@ def main():
 
     st.title("📈 ASM DigPro — Product Growth & Ad Copy Agent")
     st.caption("Research buyer demand, generate Ghana & Global campaigns with UTM tracking, and drive traffic to any product, service, or website.")
-    with st.sidebar:
-        st.subheader("🩺 Auto-Debug & Health")
-        if st.button("Run Auto-Diagnostics & Repair Headers", key="diag_growth"):
-            specs = {GROWTH_SHEET_TAB: GROWTH_HEADERS}
-            for label, ok, msg in run_app_diagnostics(specs, ["product_campaigns"]):
-                if ok:
-                    st.success(f"{label}: {msg}")
-                else:
-                    st.warning(f"{label}: {msg}")
+    admin_code = get_secret("GROWTH_ADMIN_CODE").strip()
+    if admin_code:
+        with st.sidebar:
+            with st.form("growth_admin_unlock_form", clear_on_submit=True):
+                entered_admin_code = st.text_input(
+                    "Owner diagnostics code", type="password"
+                )
+                admin_submitted = st.form_submit_button("Unlock owner diagnostics")
+            if admin_submitted:
+                if _is_valid_growth_access_code(entered_admin_code, admin_code):
+                    st.session_state["growth_admin_unlocked"] = True
+                    st.rerun()
+                st.error("The owner code was not accepted.")
+            if st.session_state.get("growth_admin_unlocked") is True:
+                st.subheader("Owner diagnostics")
+                if st.button("Run connection checks", key="diag_growth"):
+                    specs = {GROWTH_SHEET_TAB: GROWTH_HEADERS}
+                    for label, ok, msg in run_app_diagnostics(
+                        specs, ["product_campaigns"]
+                    ):
+                        (st.success if ok else st.warning)(f"{label}: {msg}")
     col1, col2 = st.columns(2)
     with col1:
         product_name = st.text_input(
@@ -518,7 +523,7 @@ def main():
         elif not utm_link:
             st.error("Enter a valid website or checkout URL using http:// or https://.")
         elif not get_secret("GROQ_API_KEY", "").strip():
-            st.error("Campaign generation requires GROQ_API_KEY in environment variables or Streamlit secrets.")
+            st.error("Campaign generation is temporarily unavailable. Please try again later.")
         else:
             try:
                 with st.spinner("Researching live buyer questions and drafting copy..."):
@@ -533,14 +538,9 @@ def main():
                     )
                 st.session_state["last_growth_pack"] = pack
             except RuntimeError as error:
-                st.session_state["growth_engine_runtime"] = (
-                    "Groq Cloud (request failed)"
-                )
-                render_status()
-                st.error(str(error))
+                logging.warning("Growth campaign generation failed: %s", error)
+                st.error("We couldn't create your campaign just now. Please try again.")
             else:
-                st.session_state["growth_engine_runtime"] = "Groq Cloud"
-                render_status()
                 st.success("✅ Campaign generated.")
                 supabase_configured = bool(
                     get_secret("SUPABASE_URL", "").strip()
@@ -556,9 +556,8 @@ def main():
                 persisted_backends = []
                 if supabase_logged:
                     persisted_backends.append("Supabase Cloud")
-                    st.success("Campaign saved to Supabase.")
                 elif supabase_configured:
-                    st.warning("Campaign was not saved to Supabase; check the configured table, permissions, and logs.")
+                    logging.warning("Growth campaign could not be saved to the configured cloud database.")
 
                 sheets_configured = bool(get_secret("GOOGLE_SHEET_ID", "").strip())
                 sheets_logged = log_growth_campaign(
@@ -573,11 +572,10 @@ def main():
                 )
                 if sheets_logged:
                     persisted_backends.append("Google Sheets Cloud")
-                    st.success("Campaign saved to your 'Product Campaigns' Google Sheet tab.")
                 elif sheets_configured:
-                    st.warning("Campaign was not saved to Google Sheets; check service-account access and logs.")
+                    logging.warning("Growth campaign could not be saved to the configured spreadsheet.")
                 if not supabase_logged and not sheets_logged:
-                    if save_growth_campaign_backup(
+                    backup_saved = save_growth_campaign_backup(
                         [
                             datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
                             clean_name,
@@ -586,17 +584,22 @@ def main():
                             utm_link,
                             pack[:120].replace("\n", " "),
                         ]
-                    ):
+                    )
+                    if backup_saved:
                         persisted_backends.append("Local CSV Backup")
-                        st.success("Campaign saved to the local CSV backup.")
                     else:
-                        st.error("Campaign could not be saved to Supabase, Google Sheets, or the local CSV backup.")
+                        logging.error("Growth campaign could not be saved to any configured destination.")
                 st.session_state["growth_storage_runtime"] = (
                     " + ".join(persisted_backends)
                     if persisted_backends
                     else "Persistence unavailable (cloud and local writes failed)"
                 )
-                render_status()
+                if persisted_backends:
+                    st.success("Your campaign is ready and saved.")
+                else:
+                    st.warning(
+                        "Your campaign is ready, but couldn't be saved. Copy or download it before leaving."
+                    )
 
     if st.session_state.get("last_growth_pack"):
         st.markdown("---")

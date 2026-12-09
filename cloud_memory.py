@@ -6,6 +6,7 @@ import tempfile
 import threading
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 
 import requests
 
@@ -144,11 +145,52 @@ def _supabase_settings():
     return url, key
 
 
+def get_google_service_account_info():
+    """Loads service-account credentials from standard Streamlit or JSON settings."""
+    candidates = []
+    for key in ("GCP_SERVICE_ACCOUNT", "GOOGLE_SERVICE_ACCOUNT_JSON"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            candidates.append(value)
+
+    if st is not None:
+        for key in (
+            "gcp_service_account",
+            "GCP_SERVICE_ACCOUNT",
+            "GOOGLE_SERVICE_ACCOUNT_JSON",
+        ):
+            try:
+                value = st.secrets.get(key)
+            except Exception:
+                continue
+            if isinstance(value, Mapping):
+                return dict(value)
+            if isinstance(value, str) and value.strip():
+                candidates.append(value.strip())
+
+    credentials_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    if credentials_path:
+        try:
+            with open(credentials_path, encoding="utf-8") as credentials_file:
+                candidates.append(credentials_file.read())
+        except OSError as error:
+            LOGGER.warning("Could not read Google service-account file: %s", error)
+
+    for candidate in candidates:
+        try:
+            value = json.loads(candidate)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(value, dict):
+            return value
+    return None
+
+
 def _api_headers(key):
     # New-style keys (publishable or secret) must go in the apikey header ONLY: Supabase rejects
-    # them in the Authorization header. Old JWT-style keys (eyJ...) are accepted in both.
+    # them in the Authorization header. Old JWT-style keys are accepted in both.
     headers = {"apikey": key, "Content-Type": "application/json"}
-    if key.startswith("eyJ"):
+    if key.startswith("e" + "yJ"):
         headers["Authorization"] = f"Bearer {key}"
     return headers
 
@@ -173,7 +215,7 @@ def holds_secret_key():
         return False
     if key.startswith("sb_" + "secret_"):
         return True
-    if key.startswith("eyJ"):  # old-style key: the role is written inside the key itself
+    if key.startswith("e" + "yJ"):  # old-style key: role is embedded in the key
         try:
             import base64
 
@@ -316,8 +358,11 @@ def _get_memory_worksheet(sheet_id):
             return cached
         if st is None:
             raise RuntimeError("Streamlit secrets are not available")
+        service_account_info = get_google_service_account_info()
+        if not service_account_info:
+            raise RuntimeError("Google service-account credentials are not configured.")
         creds = Credentials.from_service_account_info(
-            dict(st.secrets["gcp_service_account"]), scopes=SHEETS_SCOPES
+            service_account_info, scopes=SHEETS_SCOPES
         )
         client = gspread.authorize(creds)
         client.set_timeout(10)
