@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import datetime
 import re
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
 import streamlit as st
@@ -189,17 +189,36 @@ GROWTH_HEADERS = [
 
 def build_utm_link(base_url, source, medium, campaign_slug):
     """Appends clean UTM tracking parameters to your product, website, or checkout URL."""
-    clean_base = (base_url or "https://example.com").strip()
-    sep = "&" if "?" in clean_base else "?"
-    params = urlencode(
-        {
-            "utm_source": re.sub(r"[^a-z0-9_-]", "", source.lower()) or "social",
-            "utm_medium": re.sub(r"[^a-z0-9_-]", "", medium.lower()) or "organic",
-            "utm_campaign": re.sub(r"[^a-z0-9_-]", "_", campaign_slug.lower())[:40]
-            or "launch",
-        }
+    clean_base = (base_url or "").strip()
+    if not clean_base:
+        return ""
+    if "://" not in clean_base:
+        clean_base = f"https://{clean_base}"
+    try:
+        parsed = urlsplit(clean_base)
+    except ValueError:
+        return ""
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return ""
+    try:
+        parsed.port
+    except ValueError:
+        return ""
+    utm_params = {
+        "utm_source": re.sub(r"[^a-z0-9_-]", "", source.lower()) or "social",
+        "utm_medium": re.sub(r"[^a-z0-9_-]", "", medium.lower()) or "organic",
+        "utm_campaign": re.sub(r"[^a-z0-9_-]", "_", campaign_slug.lower())[:40]
+        or "launch",
+    }
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if key not in utm_params
+    ]
+    query.extend(utm_params.items())
+    return urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment)
     )
-    return f"{clean_base}{sep}{params}"
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -237,7 +256,8 @@ def log_growth_campaign(row):
         creds = Credentials.from_service_account_info(
             dict(service_account_info),
             scopes=[
-                "https://" + "googleapis.com", "https://" + "googleapis.com",
+                "https://www.googleapis.com/auth/spreadsheets",
+                "https://www.googleapis.com/auth/drive",
             ],
         )
         client = gspread.authorize(creds)
@@ -324,9 +344,13 @@ Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
         except Exception as exc:
             last_err = exc
     if resp is None:
-        st.error(f"Groq API error ({type(last_err).__name__}): {last_err}")
-        st.stop()
-    return resp.choices[0].message.content.strip()
+        raise RuntimeError(
+            "Groq API request failed. Check the configured key and provider model availability."
+        ) from last_err
+    content = resp.choices[0].message.content
+    if not content or not content.strip():
+        raise RuntimeError("Groq returned an empty campaign response.")
+    return content.strip()
 
 
 def main():
@@ -398,40 +422,67 @@ def main():
         channel_source = channel_map[channel_label]
 
     utm_link = build_utm_link(storefront_url, channel_source, "organic", product_name)
-    st.info(f"🔗 Auto-Generated Tracking Link: `{utm_link}`")
+    if utm_link:
+        st.info(f"🔗 Auto-Generated Tracking Link: `{utm_link}`")
 
     if st.button("✨ Research Trends & Generate Campaign Pack", type="primary"):
+        st.session_state.pop("last_growth_pack", None)
         clean_name = sanitize_user_text(product_name, max_len=150)
         clean_problem = sanitize_user_text(problem_solved, max_len=600)
         if not clean_name or not clean_problem:
             st.error("Enter a product name and problem description first.")
+        elif not utm_link:
+            st.error("Enter a valid website or checkout URL using http:// or https://.")
+        elif not get_secret("GROQ_API_KEY", "").strip():
+            st.error("Campaign generation requires GROQ_API_KEY in environment variables or Streamlit secrets.")
         else:
-            with st.spinner("Researching live buyer questions and drafting copy..."):
-                trends = research_buyer_pain_points(clean_name, target_market)
-                pack = generate_growth_pack(
-                    clean_name,
-                    product_type,
-                    clean_problem,
-                    target_market,
-                    utm_link,
-                    trends,
+            try:
+                with st.spinner("Researching live buyer questions and drafting copy..."):
+                    trends = research_buyer_pain_points(clean_name, target_market)
+                    pack = generate_growth_pack(
+                        clean_name,
+                        product_type,
+                        clean_problem,
+                        target_market,
+                        utm_link,
+                        trends,
+                    )
+                st.session_state["last_growth_pack"] = pack
+            except RuntimeError as error:
+                st.error(str(error))
+            else:
+                st.success("✅ Campaign generated.")
+                supabase_configured = bool(
+                    get_secret("SUPABASE_URL", "").strip()
+                    and get_secret("SUPABASE_KEY", "").strip()
                 )
-            st.session_state["last_growth_pack"] = pack
-            log_to_supabase_campaign(clean_name, target_market, channel_source, utm_link, pack[:120].replace("\n", " "))
-            logged = log_growth_campaign(
-                [
-                    datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                supabase_logged = log_to_supabase_campaign(
                     clean_name,
                     target_market,
                     channel_source,
                     utm_link,
                     pack[:120].replace("\n", " "),
-                ]
-            )
-            if logged:
-                st.success("✅ Campaign generated and logged to your 'Product Campaigns' Google Sheet tab!")
-            else:
-                st.success("✅ Campaign generated!")
+                )
+                if supabase_logged:
+                    st.success("Campaign saved to Supabase.")
+                elif supabase_configured:
+                    st.warning("Campaign was not saved to Supabase; check the configured table, permissions, and logs.")
+
+                sheets_configured = bool(get_secret("GOOGLE_SHEET_ID", "").strip())
+                sheets_logged = log_growth_campaign(
+                    [
+                        datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                        clean_name,
+                        target_market,
+                        channel_source,
+                        utm_link,
+                        pack[:120].replace("\n", " "),
+                    ]
+                )
+                if sheets_logged:
+                    st.success("Campaign saved to your 'Product Campaigns' Google Sheet tab.")
+                elif sheets_configured:
+                    st.warning("Campaign was not saved to Google Sheets; check service-account access and logs.")
 
     if st.session_state.get("last_growth_pack"):
         st.markdown("---")

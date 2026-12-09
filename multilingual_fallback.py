@@ -23,4 +23,4 @@ def multilingual_fallback(biz_name, services_info, messages, live_updates):
             return "• " + t
         rows = matched or [ln for ln in services_info.splitlines() if ln.strip()]
         return INTRO[lang] + "\n" + "\n".join(tr(x) for x in rows) + "\n\n" + CTA[lang]
-    return ("Yes! Here are our matching details:\n" + "\n".join(matched)) if matched else f"Thank you for reaching out to {biz_name}!\n{services_info}\n\nComplete the booking form to schedule."
+    return ("Yes! Here are our matching details:\n" + "\n".join(matched)) if matched else f"Thank you for reaching out to {biz_name}!\n{services_info}\n\nUse the Quick Order Cart to place your order for pickup or delivery."
