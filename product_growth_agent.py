@@ -387,6 +387,22 @@ Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
 
 def main():
     st.set_page_config(page_title="ASM DigPro Growth Agent", page_icon="📈", layout="wide")
+    st.markdown(
+        '''<style>
+        :root, html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+            color-scheme: dark !important;
+            -webkit-text-size-adjust: 100%;
+        }
+        @media (max-width: 768px) {
+            .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; max-width: 100% !important; min-width: 0 !important; }
+            input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px !important; min-height: 44px !important; }
+            button, [role="tab"], .stLinkButton > a { min-width: 44px !important; min-height: 44px !important; }
+            .stCheckbox label, .stRadio label { min-height: 44px !important; }
+            [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; }
+        }
+        </style>''',
+        unsafe_allow_html=True,
+    )
     access_code = get_secret("GROWTH_ACCESS_CODE").strip()
     groq_configured = bool(get_secret("GROQ_API_KEY", "").strip())
     supabase_configured = bool(
@@ -438,20 +454,6 @@ def main():
                 st.error("That access code is not valid. Please check it and try again.")
         st.stop()
 
-    st.markdown(
-        '''<style>
-        :root, html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
-            color-scheme: dark !important;
-            -webkit-text-size-adjust: 100%;
-        }
-        @media (max-width: 768px) {
-            .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; max-width: 100% !important; min-width: 0 !important; }
-            input, textarea, select { font-size: 16px !important; }
-            [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; }
-        }
-        </style>''',
-        unsafe_allow_html=True,
-    )
     st.title("📈 ASM DigPro — Product Growth & Ad Copy Agent")
     st.caption("Research buyer demand, generate Ghana & Global campaigns with UTM tracking, and drive traffic to any product, service, or website.")
     with st.sidebar:
