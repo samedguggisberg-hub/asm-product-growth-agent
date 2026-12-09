@@ -1,5 +1,5 @@
-google-auth
-groq
-gspread
-requests
-streamlit
+google-auth==2.62.1
+groq==1.7.0
+gspread==6.2.1
+requests==2.34.2
+streamlit==1.67.0

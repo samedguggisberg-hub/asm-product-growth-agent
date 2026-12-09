@@ -365,7 +365,7 @@ def main():
         @media (max-width: 768px) {
             .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; max-width: 100vw !important; overflow-x: hidden !important; }
             input, textarea, select { font-size: 16px !important; }
-            [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; }
+            [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="stColumn"] { width: 100% !important; flex: 1 1 100% !important; }
         }
         </style>''',
         unsafe_allow_html=True,
