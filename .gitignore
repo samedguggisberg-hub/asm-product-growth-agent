@@ -7,6 +7,7 @@ secrets.toml
 *.bak
 *.zip
 *.log
+campaigns_backup.csv
 *_learned_memory.json
 visitor_logs.csv
 agent_feedback.csv

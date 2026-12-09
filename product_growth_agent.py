@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 import datetime
+import csv
+import hmac
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -185,6 +187,32 @@ GROWTH_HEADERS = [
     "UTM_Link",
     "Hook_Preview",
 ]
+GROWTH_BACKUP_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "campaigns_backup.csv"
+)
+
+
+def _is_valid_growth_access_code(entered_code, configured_code):
+    return bool(configured_code) and hmac.compare_digest(
+        str(entered_code), str(configured_code)
+    )
+
+
+def save_growth_campaign_backup(row):
+    """Writes a campaign to the local CSV backup when cloud logging is unavailable."""
+    try:
+        needs_header = (
+            not os.path.exists(GROWTH_BACKUP_PATH)
+            or os.path.getsize(GROWTH_BACKUP_PATH) == 0
+        )
+        with open(GROWTH_BACKUP_PATH, "a", newline="", encoding="utf-8") as backup:
+            writer = csv.writer(backup)
+            if needs_header:
+                writer.writerow(GROWTH_HEADERS)
+            writer.writerow(row)
+    except OSError:
+        return False
+    return True
 
 
 def build_utm_link(base_url, source, medium, campaign_slug):
@@ -355,6 +383,48 @@ Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
 
 def main():
     st.set_page_config(page_title="ASM DigPro Growth Agent", page_icon="📈", layout="wide")
+    access_code = get_secret("GROWTH_ACCESS_CODE").strip()
+    groq_configured = bool(get_secret("GROQ_API_KEY", "").strip())
+    if groq_configured:
+        engine_status = "Groq Cloud"
+    else:
+        engine_status = "Groq Cloud unavailable (GROQ_API_KEY not configured)"
+    supabase_configured = bool(
+        get_secret("SUPABASE_URL", "").strip()
+        and get_secret("SUPABASE_KEY", "").strip()
+    )
+    sheets_configured = bool(get_secret("GOOGLE_SHEET_ID", "").strip())
+    if supabase_configured:
+        storage_status = "Supabase Cloud (local CSV backup on write failure)"
+    elif sheets_configured:
+        storage_status = "Google Sheets Cloud (local CSV backup on write failure)"
+    else:
+        storage_status = "Local CSV Backup"
+    st.caption(f"⚙️ Engine: {engine_status}  ·  🗄️ Storage: {storage_status}")
+
+    if access_code and not st.session_state.get("asm_growth_unlocked", False):
+        st.title("🔐 Unlock the ASM DigPro Growth Agent")
+        with st.container(border=True):
+            st.markdown("#### Access your paid Growth Agent")
+            st.write("Purchase access on Selar, then enter the access code provided with your purchase.")
+            st.link_button(
+                "Purchase access on Selar",
+                "https://selar.co",
+                type="primary",
+            )
+            with st.form("growth_access_form", clear_on_submit=True):
+                entered_code = st.text_input(
+                    "Enter your Selar Access Code",
+                    type="password",
+                )
+                submitted = st.form_submit_button("Unlock Growth Agent")
+            if submitted:
+                if _is_valid_growth_access_code(entered_code, access_code):
+                    st.session_state["asm_growth_unlocked"] = True
+                    st.rerun()
+                st.error("That access code is not valid. Please check it and try again.")
+        st.stop()
+
     st.markdown(
         '''<style>
         :root, html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
@@ -483,6 +553,20 @@ def main():
                     st.success("Campaign saved to your 'Product Campaigns' Google Sheet tab.")
                 elif sheets_configured:
                     st.warning("Campaign was not saved to Google Sheets; check service-account access and logs.")
+                if not supabase_logged and not sheets_logged:
+                    if save_growth_campaign_backup(
+                        [
+                            datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                            clean_name,
+                            target_market,
+                            channel_source,
+                            utm_link,
+                            pack[:120].replace("\n", " "),
+                        ]
+                    ):
+                        st.success("Campaign saved to the local CSV backup.")
+                    else:
+                        st.error("Campaign could not be saved to Supabase, Google Sheets, or the local CSV backup.")
 
     if st.session_state.get("last_growth_pack"):
         st.markdown("---")

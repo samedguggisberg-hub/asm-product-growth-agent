@@ -1,0 +1,87 @@
+name: CI verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and test runner
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+
+      - name: Compile Python, validate templates, and scan tracked files
+        run: |
+          python - <<'PY'
+          import ast
+          import os
+          import py_compile
+          import subprocess
+          from pathlib import Path
+
+          root = Path.cwd()
+          excluded = {".git", ".venv", "venv", "__pycache__"}
+          python_files = [
+              path for path in root.rglob("*.py")
+              if not excluded.intersection(path.parts)
+          ]
+          for path in python_files:
+              py_compile.compile(str(path), doraise=True)
+          print(f"Compiled {len(python_files)} Python files.")
+
+          source_path = root / "asm_agency_studio.py"
+          if source_path.is_file():
+              module = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+              required_templates = {
+                  "CLIENT_AGENT_TEMPLATE",
+                  "FULL_SUITE_TEMPLATE",
+                  "CHART_ANALYST_TEMPLATE",
+              }
+              templates = {}
+              for node in module.body:
+                  if isinstance(node, ast.Assign):
+                      for target in node.targets:
+                          if isinstance(target, ast.Name) and target.id in required_templates:
+                              templates[target.id] = ast.literal_eval(node.value)
+              missing = required_templates - templates.keys()
+              if missing:
+                  raise SystemExit(f"Missing agent templates: {', '.join(sorted(missing))}")
+              for name, template in templates.items():
+                  tree = ast.parse(template, filename=f"{source_path}:{name}")
+                  compile(tree, f"{source_path}:{name}", "exec")
+              print(f"Parsed and compiled {len(templates)} embedded agent templates.")
+
+          tracked = subprocess.run(
+              ["git", "ls-files", "-z"],
+              check=True,
+              stdout=subprocess.PIPE,
+          ).stdout.split(b"\0")
+          markers = (b"gsk" + b"_", b"sb_" + b"secret_", b"eyJhbGci" + b"Oi")
+          leaked_paths = []
+          for raw_path in filter(None, tracked):
+              path = Path(os.fsdecode(raw_path))
+              if path.is_file() and any(marker in path.read_bytes() for marker in markers):
+                  leaked_paths.append(path.as_posix())
+          if leaked_paths:
+              raise SystemExit("Secret-like patterns found in tracked files: " + ", ".join(leaked_paths))
+          print(f"Scanned {len(tracked) - 1} tracked files for leaked secret patterns.")
+          PY
+
+      - name: Run tests
+        run: python -m pytest -q

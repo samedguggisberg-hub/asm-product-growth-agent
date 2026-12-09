@@ -1,3 +1,4 @@
+import csv
 from urllib.parse import parse_qs, urlsplit
 
 import product_growth_agent as app
@@ -25,3 +26,27 @@ def test_build_utm_link_rejects_empty_or_invalid_urls():
     assert app.build_utm_link("", "social", "organic", "launch") == ""
     assert app.build_utm_link("https://[invalid", "social", "organic", "launch") == ""
     assert app.build_utm_link("javascript:alert(1)", "social", "organic", "launch") == ""
+
+
+def test_growth_access_code_requires_exact_configured_match():
+    assert app._is_valid_growth_access_code("paid-code", "paid-code")
+    assert not app._is_valid_growth_access_code("wrong-code", "paid-code")
+    assert not app._is_valid_growth_access_code("paid-code", "")
+
+
+def test_campaign_backup_writes_header_and_appends_rows(tmp_path, monkeypatch):
+    backup_path = tmp_path / "campaigns.csv"
+    monkeypatch.setattr(app, "GROWTH_BACKUP_PATH", str(backup_path))
+    row = [
+        "2026-12-09 10:00",
+        "Example",
+        "Ghana",
+        "linkedin",
+        "https://example.com",
+        "A hook, with commas",
+    ]
+
+    assert app.save_growth_campaign_backup(row)
+    assert app.save_growth_campaign_backup(row)
+    with backup_path.open(encoding="utf-8", newline="") as backup:
+        assert list(csv.reader(backup)) == [app.GROWTH_HEADERS, row, row]

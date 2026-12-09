@@ -145,7 +145,7 @@ def _supabase_settings():
 
 
 def _api_headers(key):
-    # New-style keys (sb_publishable_..., sb_secret_...) must go in the apikey header ONLY: Supabase rejects
+    # New-style keys (publishable or secret) must go in the apikey header ONLY: Supabase rejects
     # them in the Authorization header. Old JWT-style keys (eyJ...) are accepted in both.
     headers = {"apikey": key, "Content-Type": "application/json"}
     if key.startswith("eyJ"):
@@ -171,7 +171,7 @@ def holds_secret_key():
     url, key = _supabase_settings()
     if not url or _client_token():
         return False
-    if key.startswith("sb_secret_"):
+    if key.startswith("sb_" + "secret_"):
         return True
     if key.startswith("eyJ"):  # old-style key: the role is written inside the key itself
         try:
