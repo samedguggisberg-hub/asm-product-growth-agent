@@ -228,14 +228,18 @@ def build_utm_link(base_url, source, medium, campaign_slug):
         return ""
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return ""
+    if parsed.username or parsed.password:
+        return ""
     try:
         parsed.port
     except ValueError:
         return ""
     utm_params = {
-        "utm_source": re.sub(r"[^a-z0-9_-]", "", source.lower()) or "social",
-        "utm_medium": re.sub(r"[^a-z0-9_-]", "", medium.lower()) or "organic",
-        "utm_campaign": re.sub(r"[^a-z0-9_-]", "_", campaign_slug.lower())[:40]
+        "utm_source": re.sub(r"[^a-z0-9_-]", "", str(source or "").lower()) or "social",
+        "utm_medium": re.sub(r"[^a-z0-9_-]", "", str(medium or "").lower()) or "organic",
+        "utm_campaign": re.sub(
+            r"[^a-z0-9_-]", "_", str(campaign_slug or "").lower()
+        )[:40]
         or "launch",
     }
     query = [
@@ -385,22 +389,31 @@ def main():
     st.set_page_config(page_title="ASM DigPro Growth Agent", page_icon="📈", layout="wide")
     access_code = get_secret("GROWTH_ACCESS_CODE").strip()
     groq_configured = bool(get_secret("GROQ_API_KEY", "").strip())
-    if groq_configured:
-        engine_status = "Groq Cloud"
-    else:
-        engine_status = "Groq Cloud unavailable (GROQ_API_KEY not configured)"
     supabase_configured = bool(
         get_secret("SUPABASE_URL", "").strip()
         and get_secret("SUPABASE_KEY", "").strip()
     )
     sheets_configured = bool(get_secret("GOOGLE_SHEET_ID", "").strip())
-    if supabase_configured:
-        storage_status = "Supabase Cloud (local CSV backup on write failure)"
-    elif sheets_configured:
-        storage_status = "Google Sheets Cloud (local CSV backup on write failure)"
-    else:
-        storage_status = "Local CSV Backup"
-    st.caption(f"⚙️ Engine: {engine_status}  ·  🗄️ Storage: {storage_status}")
+    status_slot = st.empty()
+
+    def render_status():
+        engine = st.session_state.get(
+            "growth_engine_runtime",
+            "Groq Cloud (awaiting response)"
+            if groq_configured
+            else "Groq Cloud unavailable (GROQ_API_KEY not configured)",
+        )
+        storage = st.session_state.get(
+            "growth_storage_runtime",
+            "Supabase Cloud (write pending; local CSV backup available)"
+            if supabase_configured
+            else "Google Sheets Cloud (write pending; local CSV backup available)"
+            if sheets_configured
+            else "Local CSV Backup",
+        )
+        status_slot.caption(f"⚙️ Engine: {engine}  ·  🗄️ Storage: {storage}")
+
+    render_status()
 
     if access_code and not st.session_state.get("asm_growth_unlocked", False):
         st.title("🔐 Unlock the ASM DigPro Growth Agent")
@@ -429,13 +442,12 @@ def main():
         '''<style>
         :root, html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
             color-scheme: dark !important;
-            forced-color-adjust: none !important;
             -webkit-text-size-adjust: 100%;
         }
         @media (max-width: 768px) {
-            .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; max-width: 100vw !important; overflow-x: hidden !important; }
+            .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; max-width: 100% !important; min-width: 0 !important; }
             input, textarea, select { font-size: 16px !important; }
-            [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="stColumn"] { width: 100% !important; flex: 1 1 100% !important; }
+            [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; }
         }
         </style>''',
         unsafe_allow_html=True,
@@ -519,8 +531,14 @@ def main():
                     )
                 st.session_state["last_growth_pack"] = pack
             except RuntimeError as error:
+                st.session_state["growth_engine_runtime"] = (
+                    "Groq Cloud (request failed)"
+                )
+                render_status()
                 st.error(str(error))
             else:
+                st.session_state["growth_engine_runtime"] = "Groq Cloud"
+                render_status()
                 st.success("✅ Campaign generated.")
                 supabase_configured = bool(
                     get_secret("SUPABASE_URL", "").strip()
@@ -533,7 +551,9 @@ def main():
                     utm_link,
                     pack[:120].replace("\n", " "),
                 )
+                persisted_backends = []
                 if supabase_logged:
+                    persisted_backends.append("Supabase Cloud")
                     st.success("Campaign saved to Supabase.")
                 elif supabase_configured:
                     st.warning("Campaign was not saved to Supabase; check the configured table, permissions, and logs.")
@@ -550,6 +570,7 @@ def main():
                     ]
                 )
                 if sheets_logged:
+                    persisted_backends.append("Google Sheets Cloud")
                     st.success("Campaign saved to your 'Product Campaigns' Google Sheet tab.")
                 elif sheets_configured:
                     st.warning("Campaign was not saved to Google Sheets; check service-account access and logs.")
@@ -564,9 +585,16 @@ def main():
                             pack[:120].replace("\n", " "),
                         ]
                     ):
+                        persisted_backends.append("Local CSV Backup")
                         st.success("Campaign saved to the local CSV backup.")
                     else:
                         st.error("Campaign could not be saved to Supabase, Google Sheets, or the local CSV backup.")
+                st.session_state["growth_storage_runtime"] = (
+                    " + ".join(persisted_backends)
+                    if persisted_backends
+                    else "Persistence unavailable (cloud and local writes failed)"
+                )
+                render_status()
 
     if st.session_state.get("last_growth_pack"):
         st.markdown("---")

@@ -26,6 +26,19 @@ def test_build_utm_link_rejects_empty_or_invalid_urls():
     assert app.build_utm_link("", "social", "organic", "launch") == ""
     assert app.build_utm_link("https://[invalid", "social", "organic", "launch") == ""
     assert app.build_utm_link("javascript:alert(1)", "social", "organic", "launch") == ""
+    assert app.build_utm_link(
+        "https://user:pass@example.com/path", "social", "organic", "launch"
+    ) == ""
+
+
+def test_build_utm_link_handles_empty_tracking_values():
+    parsed = urlsplit(app.build_utm_link("https://shop.example", None, None, None))
+
+    assert parse_qs(parsed.query) == {
+        "utm_source": ["social"],
+        "utm_medium": ["organic"],
+        "utm_campaign": ["launch"],
+    }
 
 
 def test_growth_access_code_requires_exact_configured_match():

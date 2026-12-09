@@ -14,12 +14,29 @@ def normalize_international_phone(phone_str, default_country_code="233"):
     if not digits:
         return ""
     if raw.startswith("+"):
-        return digits
-    if digits.startswith("00") and len(digits) > 4:
-        return digits[2:]  # 0044... is the same as +44...
-    if digits.startswith("0") and len(digits) == 10:
-        return f"{default_country_code}{digits[1:]}"
-    return digits
+        normalized = digits
+    elif digits.startswith("00") and len(digits) > 4:
+        normalized = digits[2:]
+    elif digits.startswith("0") and len(digits) == 10:
+        normalized = f"{default_country_code}{digits[1:]}"
+    else:
+        normalized = digits
+    return normalized if 8 <= len(normalized) <= 15 else ""
+
+
+def build_whatsapp_link(phone_number, message_text):
+    digits = normalize_international_phone(phone_number)
+    if not digits:
+        return ""
+    return urlunsplit(
+        (
+            "https",
+            "wa.me",
+            "/" + digits,
+            "text=" + quote(str(message_text or ""), safe=""),
+            "",
+        )
+    )
 
 
 def build_google_calendar_link(
@@ -101,22 +118,22 @@ def render_global_confirmation_actions(
     appointment_dt,
 ):
     """Displays side-by-side Calendar & WhatsApp confirmation buttons after saving a lead."""
-    clean_biz_wa = re.sub(r"\D", "", str(business_whatsapp or ""))
+    clean_biz_wa = normalize_international_phone(business_whatsapp)
     cal_url = build_google_calendar_link(
         title=f"{business_name} — {service_summary}",
         start_dt=appointment_dt,
         location=location,
         details=f"Booked by {customer_name} ({customer_phone})",
     )
-    wa_msg = quote(
+    wa_msg = (
         f"Hello {business_name}, my name is {customer_name} ({customer_phone}). "
         f"I just booked: {service_summary} for {appointment_dt.strftime('%Y-%m-%d at %I:%M %p')}."
     )
-    wa_url = urlunsplit(("https", "wa.me", "/" + clean_biz_wa, "text=" + wa_msg, ""))  # only shown when the number has 8-15 digits
+    wa_url = build_whatsapp_link(clean_biz_wa, wa_msg)
 
     col_cal, col_wa = st.columns(2)
     with col_cal:
-        st.link_button("📅 Add to Google Calendar", cal_url, use_container_width=True)
+        st.link_button("📅 Add to Google Calendar", cal_url, width="stretch")
     with col_wa:
         if 8 <= len(clean_biz_wa) <= 15:
-            st.link_button("💬 Confirm on WhatsApp", wa_url, use_container_width=True)
+            st.link_button("💬 Confirm on WhatsApp", wa_url, width="stretch")
