@@ -414,7 +414,8 @@ def main():
         @media (max-width: 768px) {
             .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; max-width: 100% !important; min-width: 0 !important; }
             input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px !important; min-height: 44px !important; }
-            button, [role="tab"], .stLinkButton > a { min-width: 44px !important; min-height: 44px !important; }
+            button, [role="tab"], .stLinkButton > a, summary { min-width: 44px !important; min-height: 44px !important; }
+            [data-testid="stLinkButton"] a, [data-testid="stExpander"] summary { box-sizing: border-box !important; min-height: 44px !important; }
             .stCheckbox label, .stRadio label { min-height: 44px !important; }
             [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="stColumn"] { width: 100% !important; flex: 1 1 100% !important; }
         }
