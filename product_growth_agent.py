@@ -185,6 +185,7 @@ def run_app_diagnostics(sheet_specs, supabase_tables):
     return results
 
 GROWTH_SHEET_TAB = "Product Campaigns"
+SELAR_CHECKOUT_URL = "https://selar.com/growth_agent"
 GROWTH_HEADERS = [
     "Timestamp",
     "Product_Name",
@@ -198,10 +199,77 @@ GROWTH_BACKUP_PATH = os.path.join(
 )
 
 
+@st.cache_resource(ttl=3600, show_spinner=False)
+def _growth_client(api_key):
+    return Groq(api_key=api_key, timeout=30.0)
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _growth_model_ids(api_key):
+    try:
+        return [
+            model.id
+            for model in _growth_client(api_key).models.list().data
+            if getattr(model, "id", None)
+        ]
+    except Exception as error:
+        logging.warning(
+            "Growth model discovery failed (%s); using configured model choices.",
+            type(error).__name__,
+        )
+        return []
+
+
 def _is_valid_growth_access_code(entered_code, configured_code):
-    return bool(configured_code) and hmac.compare_digest(
-        str(entered_code), str(configured_code)
+    if isinstance(configured_code, str):
+        codes = (configured_code,)
+    else:
+        codes = tuple(configured_code or ())
+    entered_bytes = str(entered_code).encode("utf-8")
+    matched = False
+    for code in codes:
+        if code:
+            matched = hmac.compare_digest(
+                entered_bytes, str(code).encode("utf-8")
+            ) or matched
+    return matched
+
+
+def configured_growth_access_codes():
+    """Loads unique customer codes while retaining the legacy single-code setting."""
+    configured = get_secret("GROWTH_ACCESS_CODES")
+    codes = [
+        code.strip()
+        for code in re.split(r"[\r\n,]+", configured)
+        if code.strip()
+    ]
+    legacy_code = get_secret("GROWTH_ACCESS_CODE").strip()
+    if legacy_code:
+        codes.append(legacy_code)
+    return tuple(dict.fromkeys(codes))
+
+
+def clear_growth_access_query_params():
+    """Removes bearer-like access values without consuming campaign tracking params."""
+    for key in ("access", "unlock"):
+        if st.query_params.get(key):
+            del st.query_params[key]
+
+
+def render_whats_new():
+    if not st.session_state.get("growth_updates_visible", True):
+        return
+    notice_col, dismiss_col = st.columns([8, 1])
+    notice_col.markdown(
+        '<div style="padding:10px 14px;border:1px solid rgba(13,148,136,.45);'
+        'border-radius:12px;background:#090d16;color:#cbd5e1;">'
+        '<strong style="color:#5eead4;">What\'s new</strong> '
+        'A clearer purchase-to-access flow and a smoother mobile experience.</div>',
+        unsafe_allow_html=True,
     )
+    if dismiss_col.button("Dismiss", key="growth_updates_dismiss"):
+        st.session_state["growth_updates_visible"] = False
+        st.rerun()
 
 
 def save_growth_campaign_backup(row):
@@ -358,18 +426,15 @@ Create 4 clearly separated sections:
 
 Rules: Zero spammy hype, zero fake income guarantees, natural helpful tone.
 """
-    client = Groq(api_key=groq_key, timeout=30.0)
+    client = _growth_client(groq_key)
     api_key_clean = str(getattr(client, "api_key", "") or "").strip().strip('"').strip("'")
     if api_key_clean:
         client.api_key = api_key_clean
     candidates = ["llama-3.1-8b-instant", "llama3-8b-8192", "gemma2-9b-it", "llama-3.3-70b-versatile"]
-    try:
-        live_ids = [m.id for m in client.models.list().data if getattr(m, "id", None)]
-        preferred = [m for m in candidates if m in live_ids]
-        others = [m for m in live_ids if m not in preferred and "whisper" not in m and "guard" not in m]
-        candidates = preferred + others if (preferred or others) else candidates
-    except Exception:
-        pass
+    live_ids = _growth_model_ids(groq_key)
+    preferred = [m for m in candidates if m in live_ids]
+    others = [m for m in live_ids if m not in preferred and "whisper" not in m and "guard" not in m]
+    candidates = preferred + others if (preferred or others) else candidates
     import urllib.parse as _up
     _qs = _up.parse_qs(_up.urlparse(utm_url).query)
     selected_channel = (_qs.get("utm_source", ["all_channels"])[0] or "all_channels").strip()
@@ -422,32 +487,68 @@ def main():
         </style>''',
         unsafe_allow_html=True,
     )
-    access_code = get_secret("GROWTH_ACCESS_CODE").strip()
+    st.markdown(
+        """
+        <div style="display:flex;align-items:center;gap:14px;margin:4px 0 16px;">
+          <svg width="48" height="48" viewBox="0 0 48 48" role="img"
+               aria-label="Growth marketing engine">
+            <rect x="1" y="1" width="46" height="46" rx="13" fill="#090d16"
+                  stroke="#0d9488" stroke-width="2"/>
+            <path d="M11 35V26h6v9m4 0V19h6v16m4 0V13h6v22"
+                  fill="none" stroke="#5eead4" stroke-width="3"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="m12 20 8-5 6 2 10-8m-7 0h7v7"
+                  fill="none" stroke="#0d9488" stroke-width="2.5"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <div>
+            <div style="color:#5eead4;font-size:12px;font-weight:700;letter-spacing:.08em;">
+              ASM DIGPRO · GROWTH ENGINE
+            </div>
+            <div style="color:#f8fafc;font-size:24px;font-weight:750;">
+              Product Growth &amp; Ad Copy Agent
+            </div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    render_whats_new()
+    access_codes = configured_growth_access_codes()
+    clear_growth_access_query_params()
 
-    if access_code and not st.session_state.get("asm_growth_unlocked", False):
-        st.title("🔐 Unlock the ASM DigPro Growth Agent")
+    if access_codes and not st.session_state.get("asm_growth_unlocked", False):
         with st.container(border=True):
-            st.markdown("#### Access your paid Growth Agent")
-            st.write("Purchase access on Selar, then enter the access code provided with your purchase.")
-            st.link_button(
-                "Purchase access on Selar",
-                "https://selar.co",
-                type="primary",
+            st.markdown(
+                '<section style="padding:18px 4px 12px;'
+                'background:linear-gradient(145deg,#090d16,#0f172a);">'
+                '<div style="color:#5eead4;font-size:12px;font-weight:700;letter-spacing:.08em;">'
+                'INSTANT DIGITAL ACCESS</div>'
+                '<h2 style="margin:8px 0;color:#f8fafc;">Your next campaign starts here</h2>'
+                '<p style="margin:0;color:#cbd5e1;">Get secure access to buyer research, campaign copy, and tracking tools.</p>'
+                '</section>',
+                unsafe_allow_html=True,
             )
-            with st.form("growth_access_form", clear_on_submit=True):
-                entered_code = st.text_input(
-                    "Enter your Selar Access Code",
-                    type="password",
-                )
-                submitted = st.form_submit_button("Unlock Growth Agent")
-            if submitted:
-                if _is_valid_growth_access_code(entered_code, access_code):
-                    st.session_state["asm_growth_unlocked"] = True
-                    st.rerun()
-                st.error("That access code is not valid. Please check it and try again.")
+            st.link_button(
+                "Get Instant Access on Selar",
+                SELAR_CHECKOUT_URL,
+                type="primary",
+                width="stretch",
+            )
+            with st.expander("Already purchased? Enter your access code"):
+                with st.form("growth_access_form", clear_on_submit=True):
+                    entered_code = st.text_input(
+                        "Receipt code",
+                        type="password",
+                    )
+                    submitted = st.form_submit_button("Unlock Growth Agent")
+                if submitted:
+                    if _is_valid_growth_access_code(entered_code, access_codes):
+                        st.session_state["asm_growth_unlocked"] = True
+                        st.rerun()
+                    st.error("That access code is not valid. Please check it and try again.")
         st.stop()
 
-    st.title("📈 ASM DigPro — Product Growth & Ad Copy Agent")
     st.caption("Research buyer demand, generate Ghana & Global campaigns with UTM tracking, and drive traffic to any product, service, or website.")
     admin_code = get_secret("GROWTH_ADMIN_CODE").strip()
     if admin_code:
