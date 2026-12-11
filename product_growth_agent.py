@@ -423,7 +423,6 @@ def main():
         unsafe_allow_html=True,
     )
     access_code = get_secret("GROWTH_ACCESS_CODE").strip()
-    st.caption("● ASM DigPro AI Assistant • Ready")
 
     if access_code and not st.session_state.get("asm_growth_unlocked", False):
         st.title("🔐 Unlock the ASM DigPro Growth Agent")
