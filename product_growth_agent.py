@@ -484,7 +484,17 @@ def main():
             .stCheckbox label, .stRadio label { min-height: 44px !important; }
             [data-testid="stHorizontalBlock"] { flex-direction: column !important; } [data-testid="stColumn"] { width: 100% !important; flex: 1 1 100% !important; }
         }
-        </style>''',
+        
+[data-testid="stHeader"] {
+    background: #090d16 !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14) !important;
+    z-index: 999 !important;
+}
+.block-container {
+    padding-top: 3.4rem !important;
+}
+
+</style>''',
         unsafe_allow_html=True,
     )
     st.markdown(
